@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- Changed the local v2 API port to 8081 to avoid connecting to a v1 API on port 8080.
+- Added a clear error when the frontend reaches an older compiler while running code or loading examples.
+
 ## 2.0.0
 
 - Added `boolean`, comparisons, equality, and short-circuit logical operators to MiniJava.

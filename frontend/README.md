@@ -16,6 +16,6 @@ npm run build
 npm run preview
 ```
 
-Vite proxies `/api` to `http://localhost:8080` in development and preview. Set `MINIJAVA_API_TARGET` before launching either server to change that target. On Windows, `run-frontend.bat` starts development mode and installs dependencies if needed.
+Vite proxies `/api` to `http://127.0.0.1:8081` in development and preview. Set `MINIJAVA_API_TARGET` before launching either server to change that target. On Windows, `run-frontend.bat` starts development mode and installs dependencies if needed.
 
 For static hosting, serve `dist/` and route `/api` to the backend. If the frontend and API use separate origins, set `VITE_API_BASE_URL` to the full backend API base ending in `/api` before building, and configure `APP_CORS_ALLOWED_ORIGIN` in the backend. The editor, syntax highlighting, and worker are bundled with the frontend.

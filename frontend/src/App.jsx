@@ -40,6 +40,18 @@ print(sum);
 print(reachedGoal);
 `;
 
+async function requireCompilerV2() {
+  const response = await fetch(`${API_BASE}/health`, { cache: 'no-store' }).catch(() => null);
+  const health = response?.ok ? await response.json().catch(() => null) : null;
+  if (health?.status !== 'UP') {
+    throw new Error('Cannot reach the compiler API. Start MiniJava v2 from this project’s backend folder.');
+  }
+  if (!/^2\./.test(health.version ?? '')) {
+    const version = health.version ? `MiniJava v${health.version}` : 'an older MiniJava API';
+    throw new Error(`The configured server is running ${version}. Start MiniJava v2 from this project’s backend folder.`);
+  }
+}
+
 function App() {
   const [source, setSource] = useState(INITIAL_SOURCE);
   const [fileName, setFileName] = useState('main.mj');
@@ -70,6 +82,7 @@ function App() {
     setExampleError('');
 
     try {
+      await requireCompilerV2();
       const response = await fetch(`${API_BASE}/compile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -78,7 +91,7 @@ function App() {
 
       const data = await response.json().catch(() => null);
       if (typeof data?.success !== 'boolean') {
-        throw new Error(data?.message || `Unexpected response (HTTP ${response.status}).`);
+        throw new Error(data?.message || `The compiler returned an unexpected response (HTTP ${response.status}).`);
       }
 
       setResult({ ...data, source });
@@ -86,7 +99,7 @@ function App() {
       setResult({
         success: false,
         output: '',
-        error: `The compiler API is unavailable. Check that the backend is running.\n${error.message}`,
+        error: error.message,
         executionTimeMs: 0,
         instructionCount: 0,
         pipeline: [],
@@ -134,6 +147,7 @@ function App() {
     setPending('example');
     setExampleError('');
     try {
+      await requireCompilerV2();
       const response = await fetch(`${API_BASE}/examples/${name}`);
       if (!response.ok || !response.headers.get('content-type')?.startsWith('text/plain')) {
         throw new Error(`Unexpected response (HTTP ${response.status}).`);
@@ -405,7 +419,7 @@ function App() {
 
         <footer className="footer">
           <span>Built with Java 21 and Spring Boot</span>
-          <span>MiniJava Compiler v2.0.0</span>
+          <span>MiniJava Compiler v2.0.1</span>
         </footer>
       </main>
     </div>

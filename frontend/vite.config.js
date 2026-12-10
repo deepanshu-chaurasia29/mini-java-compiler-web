@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 const proxy = {
   '/api': {
-    target: process.env.MINIJAVA_API_TARGET || 'http://localhost:8080',
+    target: process.env.MINIJAVA_API_TARGET || 'http://127.0.0.1:8081',
     changeOrigin: true,
   },
 };

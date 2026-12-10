@@ -7,13 +7,15 @@ mvn spring-boot:run
 mvn clean verify
 ```
 
-Use the first command to start the API at [localhost:8080](http://localhost:8080/api/health). The second builds:
+The first command starts the API. [Check API health on port 8081](http://localhost:8081/api/health)
 
-- `target/minijava-online-compiler-api-2.0.0.jar`, the Spring Boot API.
-- `target/minijava-online-compiler-api-2.0.0-cli.jar`, the standalone compiler and VM.
+The second command builds both JARs.
+
+- `target/minijava-online-compiler-api-2.0.1.jar`, the Spring Boot API.
+- `target/minijava-online-compiler-api-2.0.1-cli.jar`, the standalone compiler and VM.
 
 ```sh
-java -jar target/minijava-online-compiler-api-2.0.0-cli.jar --show-code examples/loops.mj
+java -jar target/minijava-online-compiler-api-2.0.1-cli.jar --show-code examples/loops.mj
 ```
 
 `--tokens` and `--ast` display the respective stage. `--show-code` shows numbered VM instructions and executes the program. `--max-steps N` accepts a positive whole number and defaults to 100,000,000. Exit codes are 0 for success, 1 for compiler or runtime errors, and 2 for usage errors.
