@@ -84,6 +84,16 @@ public class MiniVM {
             case Neg n -> stack.push(-pop());
             case Print p -> out.println(pop());
             case Pop p -> pop();
+            case Lt l -> throw error("LT is not available yet");
+            case Le l -> throw error("LE is not available yet");
+            case Gt g -> throw error("GT is not available yet");
+            case Ge g -> throw error("GE is not available yet");
+            case Eq e -> throw error("EQ is not available yet");
+            case Ne n -> throw error("NE is not available yet");
+            case Not n -> throw error("NOT is not available yet");
+            case PrintBool p -> throw error("PRINT_BOOL is not available yet");
+            case Jump j -> throw error("JUMP is not available yet");
+            case JumpIfFalse j -> throw error("JUMP_IF_FALSE is not available yet");
         }
     }
 

@@ -1,8 +1,8 @@
 package com.deepu.minijava.semantic;
 
-/** The types of MiniJava. V1 has only int. BOOLEAN is added in V2. */
+/** The types of MiniJava. */
 public enum Type {
-    INT("int");
+    INT("int"), BOOLEAN("boolean");
 
     private final String displayName;
 
@@ -13,5 +13,13 @@ public enum Type {
     /** The name used in error messages, for example int. */
     public String displayName() {
         return displayName;
+    }
+
+    public static Type fromName(String name) {
+        return switch (name) {
+            case "int" -> INT;
+            case "boolean" -> BOOLEAN;
+            default -> throw new IllegalArgumentException("Unknown MiniJava type: " + name);
+        };
     }
 }
