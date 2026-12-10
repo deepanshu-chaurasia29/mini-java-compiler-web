@@ -21,9 +21,10 @@ public class SemanticAnalyzer {
     private void checkStatement(Stmt statement) {
         switch (statement) {
             case VariableDeclaration d -> {
-                Type valueType = typeOf(d.initializer());                      // 1. check the value first
-                checkAssignable(Type.INT, valueType, d.line(), d.column());    // 2. V1: every variable is an int
-                symbols.declare(d.name(), Type.INT, d.line(), d.column());     // 3. only now the name exists
+                Type valueType = typeOf(d.initializer());
+                Type declaredType = Type.fromName(d.typeName());
+                checkAssignable(declaredType, valueType, d.line(), d.column());
+                symbols.declare(d.name(), declaredType, d.line(), d.column());
             }
             case AssignStatement a -> {
                 Symbol target = lookupOrFail(a.name(), a.line(), a.column());
@@ -32,9 +33,27 @@ public class SemanticAnalyzer {
             }
             case PrintStatement p -> typeOf(p.expression());
             case ExpressionStatement e -> typeOf(e.expression());
-            case BlockStatement b -> throw new UnsupportedOperationException("Block analysis is pending");
-            case IfStatement i -> throw new UnsupportedOperationException("If analysis is pending");
-            case WhileStatement w -> throw new UnsupportedOperationException("While analysis is pending");
+            case BlockStatement b -> {
+                symbols.enterScope();
+                try {
+                    for (Stmt child : b.statements()) {
+                        checkStatement(child);
+                    }
+                } finally {
+                    symbols.exitScope();
+                }
+            }
+            case IfStatement i -> {
+                requireBoolean(i.condition(), "if");
+                checkStatement(i.thenBranch());
+                if (i.elseBranch() != null) {
+                    checkStatement(i.elseBranch());
+                }
+            }
+            case WhileStatement w -> {
+                requireBoolean(w.condition(), "while");
+                checkStatement(w.body());
+            }
         }
     }
 
@@ -42,27 +61,48 @@ public class SemanticAnalyzer {
     private Type typeOf(Expr expression) {
         return switch (expression) {
             case NumberExpr n -> Type.INT;
-            case BooleanExpr b -> throw new UnsupportedOperationException("Boolean analysis is pending");
+            case BooleanExpr b -> Type.BOOLEAN;
             case VariableExpr v -> lookupOrFail(v.name(), v.line(), v.column()).type();
-            case BinaryExpr b -> {
-                Type left = typeOf(b.left());
-                Type right = typeOf(b.right());
-                if (left != Type.INT || right != Type.INT) {
-                    throw new SemanticException("Operator '" + b.operator().symbol()
-                            + "' needs two int values, but got " + left.displayName()
-                            + " and " + right.displayName(), b.line(), b.column());
-                }
-                yield Type.INT;
-            }
+            case BinaryExpr b -> typeOfBinary(b);
             case UnaryExpr u -> {
                 Type operand = typeOf(u.operand());
-                if (operand != Type.INT) {
-                    throw new SemanticException("Operator '-' needs an int value, but got "
-                            + operand.displayName(), u.line(), u.column());
+                Type required = switch (u.operator()) {
+                    case NEGATE -> Type.INT;
+                    case NOT -> Type.BOOLEAN;
+                };
+                if (operand != required) {
+                    String description = required == Type.INT ? "an int" : "a boolean";
+                    throw new SemanticException("Operator '" + u.operator().symbol() + "' needs "
+                            + description + " value, but got " + operand.displayName(), u.line(), u.column());
                 }
-                yield Type.INT;
+                yield required;
             }
         };
+    }
+
+    private Type typeOfBinary(BinaryExpr binary) {
+        Type left = typeOf(binary.left());
+        Type right = typeOf(binary.right());
+        BinaryOperator.Kind kind = binary.operator().kind();
+        String expected = switch (kind) {
+            case ARITHMETIC, COMPARISON -> left == Type.INT && right == Type.INT ? null : "two int values";
+            case EQUALITY -> left == right ? null : "two values of the same type";
+            case LOGICAL -> left == Type.BOOLEAN && right == Type.BOOLEAN ? null : "two boolean values";
+        };
+        if (expected != null) {
+            throw new SemanticException("Operator '" + binary.operator().symbol() + "' needs " + expected
+                    + ", but got " + left.displayName() + " and " + right.displayName(),
+                    binary.line(), binary.column());
+        }
+        return kind == BinaryOperator.Kind.ARITHMETIC ? Type.INT : Type.BOOLEAN;
+    }
+
+    private void requireBoolean(Expr condition, String keyword) {
+        Type type = typeOf(condition);
+        if (type != Type.BOOLEAN) {
+            throw new SemanticException("The condition of '" + keyword + "' must be boolean, but got "
+                    + type.displayName(), condition.line(), condition.column());
+        }
     }
 
     private Symbol lookupOrFail(String name, int line, int column) {

@@ -31,6 +31,50 @@ class SemanticAnalyzerTest {
     }
 
     @Test
+    void booleansAndScopedDeclarationsCanBeUsedInControlFlow() {
+        assertDoesNotThrow(() -> analyze("""
+                boolean go = 1 <= 2;
+                while (go) {
+                    int value = 1;
+                    if (value != 0 && !false) { go = false; }
+                    else if (go == true) { print(go || false); }
+                    else { print(value + 3); }
+                }
+                { boolean value = false; print(value); }
+                """));
+    }
+
+    @Test
+    void statementAndAssignmentTypesAreChecked() {
+        assertSemanticError("int x = true;", "Cannot assign a value of type boolean to a variable of type int", 1, 5);
+        assertSemanticError("boolean b = 1;", "Cannot assign a value of type int to a variable of type boolean", 1, 9);
+        assertSemanticError("int x = 5; x = x > 3;",
+                "Cannot assign a value of type boolean to a variable of type int", 1, 12);
+        assertSemanticError("if (1) { print(1); }", "The condition of 'if' must be boolean, but got int", 1, 5);
+        assertSemanticError("while (5) { }", "The condition of 'while' must be boolean, but got int", 1, 8);
+    }
+
+    @Test
+    void operatorsEnforceTheTypesOfTheirOperands() {
+        assertSemanticError("print(true + 1);", "Operator '+' needs two int values, but got boolean and int", 1, 12);
+        assertSemanticError("print(1 < true);", "Operator '<' needs two int values, but got int and boolean", 1, 9);
+        assertSemanticError("print(1 == true);", "Operator '==' needs two values of the same type, but got int and boolean", 1, 9);
+        assertSemanticError("print(1 < 2 < 3);", "Operator '<' needs two int values, but got boolean and int", 1, 13);
+        assertSemanticError("print(!5);", "Operator '!' needs a boolean value, but got int", 1, 7);
+        assertSemanticError("print(-true);", "Operator '-' needs an int value, but got boolean", 1, 7);
+        assertSemanticError("print(true && 1);", "Operator '&&' needs two boolean values, but got boolean and int", 1, 12);
+        assertSemanticError("print(false || 1);", "Operator '||' needs two boolean values, but got boolean and int", 1, 13);
+        assertSemanticError("print(true || missing);", "Variable 'missing' is not declared", 1, 15);
+    }
+
+    @Test
+    void variablesLeaveScopeAndCannotShadowVisibleNames() {
+        assertSemanticError("{ int y = 1; } print(y);", "Variable 'y' is not declared", 1, 22);
+        assertSemanticError("int x = 1; { int x = 2; }", "Variable 'x' is already declared on line 1", 1, 18);
+        assertSemanticError("{ boolean active = active; }", "Variable 'active' is not declared", 1, 20);
+    }
+
+    @Test
     void assignmentToDeclaredVariable() {
         assertDoesNotThrow(() -> analyze("int x = 1;\nx = x + 2;"));
     }

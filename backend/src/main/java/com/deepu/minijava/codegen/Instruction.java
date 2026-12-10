@@ -65,4 +65,54 @@ public sealed interface Instruction {
         @Override
         public String toString() { return "POP"; }
     }
+
+    record Lt() implements Instruction {
+        @Override
+        public String toString() { return "LT"; }
+    }
+
+    record Le() implements Instruction {
+        @Override
+        public String toString() { return "LE"; }
+    }
+
+    record Gt() implements Instruction {
+        @Override
+        public String toString() { return "GT"; }
+    }
+
+    record Ge() implements Instruction {
+        @Override
+        public String toString() { return "GE"; }
+    }
+
+    record Eq() implements Instruction {
+        @Override
+        public String toString() { return "EQ"; }
+    }
+
+    record Ne() implements Instruction {
+        @Override
+        public String toString() { return "NE"; }
+    }
+
+    record Not() implements Instruction {
+        @Override
+        public String toString() { return "NOT"; }
+    }
+
+    record PrintBool() implements Instruction {
+        @Override
+        public String toString() { return "PRINT_BOOL"; }
+    }
+
+    record Jump(int target) implements Instruction {
+        @Override
+        public String toString() { return "JUMP " + target; }
+    }
+
+    record JumpIfFalse(int target) implements Instruction {
+        @Override
+        public String toString() { return "JUMP_IF_FALSE " + target; }
+    }
 }
