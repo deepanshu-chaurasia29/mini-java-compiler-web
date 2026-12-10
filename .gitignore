@@ -1,0 +1,9 @@
+/backend/target/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/.env*
+!/frontend/.env.example
+/frontend/src.zip
+.idea/
+*.iml
+*.log
