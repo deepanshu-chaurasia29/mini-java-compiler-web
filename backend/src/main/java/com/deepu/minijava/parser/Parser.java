@@ -7,6 +7,8 @@ import com.deepu.minijava.parser.ast.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 import static com.deepu.minijava.lexer.TokenType.*;
 
@@ -17,6 +19,18 @@ import static com.deepu.minijava.lexer.TokenType.*;
  * The parser stops at the first error.
  */
 public class Parser {
+
+  private static final Map<TokenType, BinaryOperator> OR = Map.of(OR_OR, BinaryOperator.OR);
+  private static final Map<TokenType, BinaryOperator> AND = Map.of(AND_AND, BinaryOperator.AND);
+  private static final Map<TokenType, BinaryOperator> EQUALITY = Map.of(
+      EQUAL_EQUAL, BinaryOperator.EQUAL, BANG_EQUAL, BinaryOperator.NOT_EQUAL);
+  private static final Map<TokenType, BinaryOperator> COMPARISON = Map.of(
+      LESS, BinaryOperator.LESS, LESS_EQUAL, BinaryOperator.LESS_EQUAL,
+      GREATER, BinaryOperator.GREATER, GREATER_EQUAL, BinaryOperator.GREATER_EQUAL);
+  private static final Map<TokenType, BinaryOperator> ADDITIVE = Map.of(
+      PLUS, BinaryOperator.ADD, MINUS, BinaryOperator.SUBTRACT);
+  private static final Map<TokenType, BinaryOperator> MULTIPLICATIVE = Map.of(
+      STAR, BinaryOperator.MULTIPLY, SLASH, BinaryOperator.DIVIDE);
 
   private final List<Token> tokens;
   private int current = 0;   // index of the token we are looking at
@@ -36,32 +50,27 @@ public class Parser {
 
   // ---------- Statements ----------
 
-  /** statement = varDecl | assignStmt | printStmt | exprStmt ; */
   private Stmt statement() {
-    if (check(INT)) {
-      return varDeclaration();
-    }
-    if (check(PRINT)) {
-      return printStatement();
-    }
-    if (check(IDENTIFIER) && checkNext(EQUAL)) {
-      return assignmentStatement();
-    }
-    // These words and symbols are reserved for V2 (control flow and blocks).
-    if (check(IF) || check(ELSE) || check(WHILE) || check(LEFT_BRACE) || check(RIGHT_BRACE)) {
-      throw errorAtCurrent("Expected a statement");
-    }
-    return expressionStatement();
+    return switch (peek().type()) {
+      case INT, BOOLEAN -> varDeclaration();
+      case PRINT -> printStatement();
+      case IF -> ifStatement();
+      case WHILE -> whileStatement();
+      case LEFT_BRACE -> block("Expected '{' to open a block");
+      case IDENTIFIER -> checkNext(EQUAL) ? assignmentStatement() : expressionStatement();
+      case ELSE, RIGHT_BRACE -> throw errorAtCurrent("Expected a statement");
+      default -> expressionStatement();
+    };
   }
 
-  /** varDecl = "int" IDENTIFIER "=" expression ";" ; */
+  /** varDecl = ( "int" | "boolean" ) IDENTIFIER "=" expression ";" ; */
   private Stmt varDeclaration() {
-    advance();   // the word int
-    Token name = consume(IDENTIFIER, "Expected a variable name after 'int'");
+    String typeName = advance().lexeme();
+    Token name = consume(IDENTIFIER, "Expected a variable name after '" + typeName + "'");
     consume(EQUAL, "Expected '=' after the variable name");
     Expr initializer = expression();
     consume(SEMICOLON, "Expected ';' after the variable declaration");
-    return new VariableDeclaration(name.lexeme(), initializer, name.line(), name.column());
+    return new VariableDeclaration(typeName, name.lexeme(), initializer, name.line(), name.column());
   }
 
   /** assignStmt = IDENTIFIER "=" expression ";" ; */
@@ -83,6 +92,41 @@ public class Parser {
     return new PrintStatement(value, keyword.line(), keyword.column());
   }
 
+  private BlockStatement block(String expected) {
+    Token open = consume(LEFT_BRACE, expected);
+    List<Stmt> statements = new ArrayList<>();
+    while (!check(RIGHT_BRACE) && !isAtEnd()) {
+      statements.add(statement());
+    }
+    consume(RIGHT_BRACE, "Expected '}' to close the block opened on line " + open.line());
+    return new BlockStatement(statements, open.line(), open.column());
+  }
+
+  private IfStatement ifStatement() {
+    Token keyword = advance();
+    Expr condition = condition(keyword);
+    BlockStatement thenBranch = block("Expected '{' after the condition of the if statement");
+    Stmt elseBranch = null;
+    if (match(ELSE)) {
+      elseBranch = check(IF) ? ifStatement() : block("Expected '{' or 'if' after 'else'");
+    }
+    return new IfStatement(condition, thenBranch, elseBranch, keyword.line(), keyword.column());
+  }
+
+  private WhileStatement whileStatement() {
+    Token keyword = advance();
+    Expr condition = condition(keyword);
+    BlockStatement body = block("Expected '{' after the condition of the while statement");
+    return new WhileStatement(condition, body, keyword.line(), keyword.column());
+  }
+
+  private Expr condition(Token keyword) {
+    consume(LEFT_PAREN, "Expected '(' after '" + keyword.lexeme() + "'");
+    Expr condition = expression();
+    consume(RIGHT_PAREN, "Expected ')' after the condition");
+    return condition;
+  }
+
   /** exprStmt = expression ";" ; */
   private Stmt expressionStatement() {
     Token first = peek();
@@ -93,46 +137,64 @@ public class Parser {
 
   // ---------- Expressions (from the weakest to the strongest operator) ----------
 
-  /** expression = term { ( "+" | "-" ) term } ; */
   private Expr expression() {
-    Expr left = term();
-    while (match(PLUS, MINUS)) {
-      Token operator = previous();
-      Expr right = term();
-      BinaryOperator kind = operator.type() == PLUS ? BinaryOperator.ADD : BinaryOperator.SUBTRACT;
-      left = new BinaryExpr(left, kind, right, operator.line(), operator.column());
+    return logicOr();
+  }
+
+  private Expr logicOr() {
+    return leftAssociative(this::logicAnd, OR);
+  }
+
+  private Expr logicAnd() {
+    return leftAssociative(this::equality, AND);
+  }
+
+  private Expr equality() {
+    return leftAssociative(this::comparison, EQUALITY);
+  }
+
+  private Expr comparison() {
+    return leftAssociative(this::additive, COMPARISON);
+  }
+
+  private Expr additive() {
+    return leftAssociative(this::multiplicative, ADDITIVE);
+  }
+
+  private Expr multiplicative() {
+    return leftAssociative(this::unary, MULTIPLICATIVE);
+  }
+
+  private Expr leftAssociative(Supplier<Expr> operand, Map<TokenType, BinaryOperator> operators) {
+    Expr left = operand.get();
+    while (operators.containsKey(peek().type())) {
+      Token operator = advance();
+      Expr right = operand.get();
+      left = new BinaryExpr(left, operators.get(operator.type()), right, operator.line(), operator.column());
     }
     return left;
   }
 
-  /** term = unary { ( "*" | "/" ) unary } ; */
-  private Expr term() {
-    Expr left = unary();
-    while (match(STAR, SLASH)) {
-      Token operator = previous();
-      Expr right = unary();
-      BinaryOperator kind = operator.type() == STAR ? BinaryOperator.MULTIPLY : BinaryOperator.DIVIDE;
-      left = new BinaryExpr(left, kind, right, operator.line(), operator.column());
-    }
-    return left;
-  }
-
-  /** unary = "-" unary | primary ; */
+  /** unary = ( "-" | "!" ) unary | primary ; */
   private Expr unary() {
-    if (match(MINUS)) {
+    if (match(MINUS, BANG)) {
       Token operator = previous();
-      Expr operand = unary();   // calls itself, so - -5 works
-      return new UnaryExpr(UnaryOperator.NEGATE, operand, operator.line(), operator.column());
+      UnaryOperator kind = operator.type() == MINUS ? UnaryOperator.NEGATE : UnaryOperator.NOT;
+      return new UnaryExpr(kind, unary(), operator.line(), operator.column());
     }
     return primary();
   }
 
-  /** primary = INTEGER | IDENTIFIER | "(" expression ")" ; */
+  /** primary = INTEGER | "true" | "false" | IDENTIFIER | "(" expression ")" ; */
   private Expr primary() {
     if (match(INTEGER)) {
       Token number = previous();
       // The Lexer already checked that the number fits in an int.
       return new NumberExpr(Integer.parseInt(number.lexeme()), number.line(), number.column());
+    }
+    if (match(TRUE, FALSE)) {
+      Token literal = previous();
+      return new BooleanExpr(literal.type() == TRUE, literal.line(), literal.column());
     }
     if (match(IDENTIFIER)) {
       Token name = previous();

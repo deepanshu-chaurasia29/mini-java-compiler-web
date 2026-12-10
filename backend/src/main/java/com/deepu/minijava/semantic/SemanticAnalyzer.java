@@ -32,6 +32,9 @@ public class SemanticAnalyzer {
             }
             case PrintStatement p -> typeOf(p.expression());
             case ExpressionStatement e -> typeOf(e.expression());
+            case BlockStatement b -> throw new UnsupportedOperationException("Block analysis is pending");
+            case IfStatement i -> throw new UnsupportedOperationException("If analysis is pending");
+            case WhileStatement w -> throw new UnsupportedOperationException("While analysis is pending");
         }
     }
 
@@ -39,6 +42,7 @@ public class SemanticAnalyzer {
     private Type typeOf(Expr expression) {
         return switch (expression) {
             case NumberExpr n -> Type.INT;
+            case BooleanExpr b -> throw new UnsupportedOperationException("Boolean analysis is pending");
             case VariableExpr v -> lookupOrFail(v.name(), v.line(), v.column()).type();
             case BinaryExpr b -> {
                 Type left = typeOf(b.left());
