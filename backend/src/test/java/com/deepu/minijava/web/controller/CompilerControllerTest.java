@@ -20,7 +20,7 @@ class CompilerControllerTest {
     @Test
     void reportsVersionAndServesBundledExamples() throws Exception {
         mvc.perform(get("/api/health"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("2.0.0"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("2.0.1"));
         mvc.perform(get("/api/examples/nested"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("while (col <= row)")));
         mvc.perform(get("/api/examples/missing"))

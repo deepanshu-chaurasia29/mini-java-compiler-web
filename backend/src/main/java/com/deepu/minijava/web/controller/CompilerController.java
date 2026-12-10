@@ -37,7 +37,7 @@ public class CompilerController {
 
     @GetMapping("/health")
     public Map<String, String> health() {
-        return Map.of("status", "UP", "service", "MiniJava Compiler API", "version", "2.0.0");
+        return Map.of("status", "UP", "service", "MiniJava Compiler API", "version", "2.0.1");
     }
 
     @GetMapping(value = "/examples/{name}", produces = MediaType.TEXT_PLAIN_VALUE)

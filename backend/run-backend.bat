@@ -16,7 +16,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo Starting MiniJava backend at http://localhost:8080 ...
+if not defined PORT set "PORT=8081"
+echo Starting MiniJava backend at http://localhost:%PORT% ...
 call mvn spring-boot:run
 if errorlevel 1 (
   echo Backend failed to start. Read the Maven error above.
