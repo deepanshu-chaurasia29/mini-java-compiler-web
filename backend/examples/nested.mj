@@ -1,0 +1,12 @@
+// A loop inside a loop.
+int row = 1;
+while (row <= 3) {
+    int col = 1;
+    int line = 0;
+    while (col <= row) {
+        line = line * 10 + 1;
+        col = col + 1;
+    }
+    print(line);
+    row = row + 1;
+}

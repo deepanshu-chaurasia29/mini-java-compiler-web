@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 
@@ -32,6 +33,47 @@ class MiniVMTest {
     @Test
     void pushAndPrint() {
         assertEquals("42\n", run(new Push(42), new Print()));
+    }
+
+    @Test
+    void comparesOperandsInStackOrderAndPrintsBooleanResults() {
+        assertEquals("true\n", run(new Push(1), new Push(2), new Lt(), new PrintBool()));
+        assertEquals("true\n", run(new Push(2), new Push(2), new Le(), new PrintBool()));
+        assertEquals("false\n", run(new Push(1), new Push(2), new Gt(), new PrintBool()));
+        assertEquals("true\n", run(new Push(2), new Push(2), new Ge(), new PrintBool()));
+        assertEquals("true\n", run(new Push(-2), new Push(-2), new Eq(), new PrintBool()));
+        assertEquals("false\n", run(new Push(1), new Push(1), new Ne(), new PrintBool()));
+        assertEquals("true\nfalse\n", run(new Push(0), new Not(), new PrintBool(),
+                new Push(1), new Not(), new PrintBool()));
+    }
+
+    @Test
+    void conditionalJumpPopsItsConditionWhetherOrNotItBranches() {
+        assertEquals("7\n", run(new Push(7), new Push(0), new JumpIfFalse(4), new Push(123), new Print()));
+        assertEquals("9\n7\n", run(new Push(7), new Push(1), new JumpIfFalse(5), new Push(9), new Print(), new Print()));
+    }
+
+    @Test
+    void jumpCanFinishAProgramButCannotLeaveIt() {
+        assertEquals("", run(new Jump(2), new Print()));
+        assertEquals("Jump target -1 is outside the program", runExpectingError(new Jump(-1)).getMessage());
+        VmException error = runExpectingError(new Push(0), new JumpIfFalse(3));
+        assertEquals("Jump target 3 is outside the program", error.getMessage());
+        assertEquals(1, error.getInstructionIndex());
+    }
+
+    @Test
+    void executionLimitAllowsExactlyTheConfiguredNumberOfInstructions() {
+        PrintStream output = new PrintStream(new ByteArrayOutputStream());
+        new MiniVM(List.of(new Jump(1)), output, 1).run();
+        MiniVM loop = new MiniVM(List.of(new Jump(0)), output, 4);
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            VmException error = assertThrows(VmException.class, loop::run);
+            assertEquals("[Runtime Error] instruction 0 (JUMP 0): Instruction limit of 4 exceeded (possible infinite loop)",
+                    error.format());
+            assertThrows(VmException.class, loop::run);
+        });
+        assertThrows(IllegalArgumentException.class, () -> new MiniVM(List.of(), output, 0));
     }
 
     @Test

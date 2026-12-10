@@ -1,0 +1,6 @@
+// Short-circuit evaluation skips the division when the left side is true.
+int a = 5;
+boolean ok = a > 0 && a < 10;
+print(ok);
+print(!ok);
+print(a == 5 || 1 / 0 == 0);

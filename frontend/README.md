@@ -1,46 +1,21 @@
-# MiniJava Online Compiler - Frontend
+# MiniJava Playground v2
 
-This is the React + Vite browser interface for the MiniJava compiler. It connects to the existing Spring Boot backend through the `/api` proxy.
+Requires Node.js 20+ with npm and the MiniJava API running separately. Run these commands from `frontend/`.
 
-## Updated workspace layout
-
-- Desktop: a wide code editor occupies approximately two-thirds of the workspace on the left.
-- Desktop: Output and Run details share the right-side panel and fill its available height.
-- Smaller screens: the editor and output panel stack vertically for easier use.
-
-## Requirements
-
-- Node.js 20 or newer
-- npm
-- The existing MiniJava Spring Boot backend running at `http://localhost:8080`
-
-## Run
-
-Open a terminal in this `frontend` folder and run:
-
-```bash
-npm install
+```sh
+npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser.
+Open [localhost:5173](http://localhost:5173). Choose **Load example** to try control flow, block scope, or logical operators. Run the source with **Run Code** or **Ctrl / Cmd + Enter** from the editor. Use **Max VM steps** to apply a smaller instruction budget.
 
-On Windows, `run-frontend.bat` installs dependencies on the first run and starts Vite.
+**Output** shows printed values and diagnostics. Select the location on a compilation error to focus the relevant editor line. **Run details** shows each compiler phase, including the absolute targets used by `JUMP` and `JUMP_IF_FALSE`.
 
-## Backend
-
-No backend changes are required for this layout update. Keep using the backend folder that is already working for you. The Vite development proxy forwards `/api` requests to `http://localhost:8080`.
-
-## Build for production
-
-```bash
+```sh
 npm run build
 npm run preview
 ```
 
-## Features
+Vite proxies `/api` to `http://localhost:8080` in development and preview. Set `MINIJAVA_API_TARGET` before launching either server to change that target. On Windows, `run-frontend.bat` starts development mode and installs dependencies if needed.
 
-- Monaco editor for MiniJava source code
-- Run Code button and Ctrl + Enter shortcut
-- Program output and compilation/runtime errors
-- Run details showing the actual tokens, AST, semantic checks, generated MiniVM instructions, and execution result returned by the backend
+For static hosting, serve `dist/` and route `/api` to the backend. If the frontend and API use separate origins, set `VITE_API_BASE_URL` to the full backend API base ending in `/api` before building, and configure `APP_CORS_ALLOWED_ORIGIN` in the backend. The editor, syntax highlighting, and worker are bundled with the frontend.

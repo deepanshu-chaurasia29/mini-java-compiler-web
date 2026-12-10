@@ -1,7 +1,7 @@
 {
   "name": "minijava-online-compiler-frontend",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -17,6 +17,6 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "4.3.4",
-    "vite": "6.0.11"
+    "vite": "6.4.6"
   }
 }
