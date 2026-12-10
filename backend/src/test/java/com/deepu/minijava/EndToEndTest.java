@@ -2,6 +2,8 @@ package com.deepu.minijava;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -211,6 +213,79 @@ class EndToEndTest {
         Result result = runSource("print(1);", "--fast");
         assertEquals(2, result.exitCode());
         assertTrue(result.err().contains("Unknown option: --fast"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "conditions, '1 2 true'", "loops, '55 3 2 1'", "scopes, '3 11 1'",
+            "nested, '1 11 111'", "logic, 'true false true'"
+    })
+    void v2ExamplesProduceTheSpecifiedOutput(String example, String expected) {
+        Result result = runCompiler("examples/" + example + ".mj");
+        assertEquals(0, result.exitCode());
+        assertEquals(expected.replace(' ', '\n') + "\n", result.out());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "int x = true;|Semantic", "boolean b = 1;|Semantic", "int x = 5; x = x > 3;|Semantic",
+            "if (1) { print(1); }|Semantic", "while (5) { }|Semantic", "print(true + 1);|Semantic",
+            "print(1 < true);|Semantic", "print(1 == true);|Semantic", "{ int y = 1; } print(y);|Semantic",
+            "int x = 1; { int x = 2; }|Semantic", "if (true) print(1);|Syntax", "if true { }|Syntax",
+            "{ print(1);|Syntax", "}|Syntax", "print(!5);|Semantic", "print(1 & 2);|Lexical"
+    })
+    void v2InvalidProgramsStopBeforeExecution(String source, String stage) throws IOException {
+        Result result = runSource(source);
+        assertEquals(1, result.exitCode());
+        assertEquals("", result.out());
+        assertTrue(result.err().startsWith("[" + stage + " Error] line 1, column "), result.err());
+    }
+
+    @Test
+    void shortCircuitSkipsOnlyTheUnneededOperands() throws IOException {
+        Result result = runSource("""
+                print(false && 1 / 0 == 0);
+                print(true || 1 / 0 == 0);
+                print(true && 1 / 0 == 0);
+                """);
+        assertEquals(1, result.exitCode());
+        assertEquals("false\ntrue\n", result.out());
+        assertTrue(result.err().contains("Division by zero"));
+    }
+
+    @Test
+    void flagsShowV2TokensASTAndAbsoluteJumpTargets() {
+        assertTrue(runCompiler("--tokens", "examples/conditions.mj").out().contains("BOOLEAN(\"boolean\")"));
+        assertTrue(runCompiler("--ast", "examples/conditions.mj").out().contains("(var boolean passed (>= marks 40))"));
+        assertTrue(runCompiler("--show-code", "examples/conditions.mj").out().contains("JUMP_IF_FALSE 11"));
+        assertTrue(runCompiler("--show-code", "examples/loops.mj").out().contains("JUMP 4"));
+    }
+
+    @Test
+    void maxStepsStopsAnInfiniteLoopAndKeepsPartialOutput() throws IOException {
+        Result result = assertTimeoutPreemptively(Duration.ofSeconds(1),
+                () -> runSource("print(7); while (true) {}", "--max-steps", "26"));
+        assertEquals(1, result.exitCode());
+        assertEquals("7\n", result.out());
+        assertTrue(result.err().contains("Instruction limit of 26 exceeded (possible infinite loop)"));
+    }
+
+    @Test
+    void invalidMaxStepsIsAUsageError() {
+        for (String input : List.of("0", "-1", "1.5", "9223372036854775808", "bad")) {
+            Result result = runCompiler("--max-steps", input, "examples/loops.mj");
+            assertEquals(2, result.exitCode());
+            assertTrue(result.err().contains("--max-steps requires a positive whole number."));
+        }
+        assertEquals(2, runCompiler("--max-steps").exitCode());
+    }
+
+    @Test
+    void aLoopWith100000IterationsRunsInUnderOneSecond() throws IOException {
+        Result result = assertTimeout(Duration.ofSeconds(1),
+                () -> runSource("int i = 0; while (i < 100000) { i = i + 1; } print(i);"));
+        assertEquals(0, result.exitCode());
+        assertEquals("100000\n", result.out());
     }
 
     // ---------- Speed (NFR-7) ----------

@@ -28,8 +28,11 @@ import java.util.stream.IntStream;
 @Service
 public class CompilerService {
 
-    private static final int MAX_SOURCE_LENGTH = 50_000;
+    public static final int MAX_SOURCE_LENGTH = 50_000;
     private static final int MAX_DISPLAYED_TOKENS = 300;
+    private static final int MAX_OUTPUT_LINES = 10_000;
+    private static final List<String> STAGES = List.of(
+            "Lexical Analysis", "Syntax Analysis", "Semantic Analysis", "Code Generation", "MiniVM Execution");
 
     /**
      * Executes the existing MiniJava compiler pipeline. A fresh set of compiler
@@ -37,6 +40,10 @@ public class CompilerService {
      * share VM memory, variables, stack values, or program output.
      */
     public CompileResponse compile(String sourceCode) {
+        return compile(sourceCode, MiniVM.DEFAULT_MAX_STEPS);
+    }
+
+    public CompileResponse compile(String sourceCode, long maxSteps) {
         long startedAt = System.nanoTime();
         List<PipelineStage> pipeline = new ArrayList<>();
 
@@ -79,7 +86,7 @@ public class CompilerService {
             new SemanticAnalyzer().analyze(program);
             pipeline.add(completed(
                     "Semantic Analysis",
-                    "The semantic analyzer checks variable declarations, variable usage, assignments, and integer expression types.",
+                    "The semantic analyzer checks declarations, types, and variable visibility in each block.",
                     formatSemanticSummary(program)));
 
             // Stage 4: code generation
@@ -92,7 +99,7 @@ public class CompilerService {
             // Stage 5: execute generated instructions
             try (PrintStream outputStream = new PrintStream(
                     outputBuffer, true, StandardCharsets.UTF_8)) {
-                new MiniVM(instructions, outputStream).run();
+                new MiniVM(instructions, outputStream, maxSteps, MAX_OUTPUT_LINES).run();
             }
 
             String output = outputBuffer.toString(StandardCharsets.UTF_8);
@@ -104,8 +111,12 @@ public class CompilerService {
             return CompileResponse.success(output, elapsedMillis(startedAt), instructions.size(), pipeline);
 
         } catch (CompileException exception) {
-            addCompilationFailure(pipeline, exception);
+            addCompilationFailure(pipeline, exception.format());
             return CompileResponse.failure(exception.format(), elapsedMillis(startedAt), pipeline);
+        } catch (StackOverflowError error) {
+            String message = STAGES.get(pipeline.size()) + " could not finish because the program is nested too deeply.";
+            addCompilationFailure(pipeline, message);
+            return CompileResponse.failure(message, elapsedMillis(startedAt), pipeline);
         } catch (VmException exception) {
             String partialOutput = outputBuffer.toString(StandardCharsets.UTF_8);
             pipeline.add(new PipelineStage(
@@ -126,31 +137,18 @@ public class CompilerService {
         return new PipelineStage(name, "completed", description, content);
     }
 
-    private static void addCompilationFailure(List<PipelineStage> pipeline, CompileException exception) {
-        String failedStage = switch (exception.getStage()) {
-            case "Lexical" -> "Lexical Analysis";
-            case "Syntax" -> "Syntax Analysis";
-            case "Semantic" -> "Semantic Analysis";
-            default -> "Compilation";
-        };
-
+    private static void addCompilationFailure(List<PipelineStage> pipeline, String message) {
         pipeline.add(new PipelineStage(
-                failedStage,
+                STAGES.get(pipeline.size()),
                 "failed",
                 "The compiler found an issue at this stage and stopped compilation.",
-                exception.format()));
-
-        List<String> stages = List.of(
-                "Lexical Analysis", "Syntax Analysis", "Semantic Analysis", "Code Generation");
-        int failedIndex = stages.indexOf(failedStage);
-        if (failedIndex >= 0) {
-            for (int index = failedIndex + 1; index < stages.size(); index++) {
-                pipeline.add(new PipelineStage(
-                        stages.get(index),
-                        "skipped",
-                        "This stage did not run because an earlier compiler stage failed.",
-                        "Not executed."));
-            }
+                message));
+        for (int index = pipeline.size(); index < STAGES.size(); index++) {
+            pipeline.add(new PipelineStage(
+                    STAGES.get(index),
+                    "skipped",
+                    "An earlier compiler stage failed.",
+                    ""));
         }
     }
 
@@ -186,20 +184,24 @@ public class CompilerService {
     }
 
     private static String formatSemanticSummary(Program program) {
-        List<String> variables = program.statements().stream()
+        List<VariableDeclaration> declarations = program.statements().stream()
                 .filter(VariableDeclaration.class::isInstance)
                 .map(VariableDeclaration.class::cast)
-                .map(VariableDeclaration::name)
                 .toList();
 
-        String variableSummary = variables.isEmpty()
-                ? "Declared variables: none"
-                : "Declared int variables: " + String.join(", ", variables);
+        return "Semantic checks passed.\n\nTop-level declarations\n"
+                + formatDeclarations(declarations, "int") + "\n"
+                + formatDeclarations(declarations, "boolean") + "\n\n"
+                + "Variable references respect block scope. Assignments match their declared types. "
+                + "Conditions evaluate to boolean values.";
+    }
 
-        return "Semantic checks passed.\n"
-                + variableSummary + "\n"
-                + "All variable references and assignments are valid.\n"
-                + "All expressions use supported int values.";
+    private static String formatDeclarations(List<VariableDeclaration> declarations, String type) {
+        String names = declarations.stream()
+                .filter(declaration -> declaration.typeName().equals(type))
+                .map(VariableDeclaration::name)
+                .collect(Collectors.joining(", "));
+        return "Declared " + type + " variables: " + (names.isEmpty() ? "none" : names);
     }
 
     private static String formatInstructions(List<Instruction> instructions) {

@@ -1,0 +1,14 @@
+// Sum 1 to 10, then count down.
+int sum = 0;
+int i = 1;
+while (i <= 10) {
+    sum = sum + i;
+    i = i + 1;
+}
+print(sum);
+
+int n = 3;
+while (n > 0) {
+    print(n);
+    n = n - 1;
+}

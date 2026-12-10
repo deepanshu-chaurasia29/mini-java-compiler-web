@@ -1,43 +1,38 @@
-# MiniJava Online Compiler - Backend
+# MiniJava Compiler v2 API and CLI
 
-This is the Spring Boot API for the MiniJava online compiler. It uses the existing MiniJava lexer, parser, semantic analyzer, code generator, and MiniVM.
+Requires JDK 21 and Maven 3.9+. Run these commands from `backend/`.
 
-## Requirements
-
-- JDK 21
-- Maven 3.9 or newer
-
-## Run
-
-Open a terminal in this `backend` folder and run:
-
-```bash
+```sh
 mvn spring-boot:run
+mvn clean verify
 ```
 
-On Windows, you can also double-click `run-backend.bat`.
+Use the first command to start the API at [localhost:8080](http://localhost:8080/api/health). The second builds:
 
-The API starts at `http://localhost:8080`.
+- `target/minijava-online-compiler-api-2.0.0.jar`, the Spring Boot API.
+- `target/minijava-online-compiler-api-2.0.0-cli.jar`, the standalone compiler and VM.
 
-## Endpoints
+```sh
+java -jar target/minijava-online-compiler-api-2.0.0-cli.jar --show-code examples/loops.mj
+```
 
-- `GET /api/health` checks that the API is running.
-- `POST /api/compile` compiles and executes MiniJava source code.
+`--tokens` and `--ast` display the respective stage. `--show-code` shows numbered VM instructions and executes the program. `--max-steps N` accepts a positive whole number and defaults to 100,000,000. Exit codes are 0 for success, 1 for compiler or runtime errors, and 2 for usage errors.
 
-Example request body:
+## HTTP API
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /api/health` | Returns API status and compiler version. |
+| `GET /api/examples/{name}` | Returns the source of a bundled example as plain text, without requiring the `.mj` extension in the URL. |
+| `POST /api/compile` | Compiles and runs the source, returning output, errors, timing, static instruction count, and stage details. |
 
 ```json
 {
-  "sourceCode": "int total = 10 + 5; print(total);"
+  "sourceCode": "boolean passed = 85 >= 40; if (passed) { print(passed); }",
+  "maxSteps": 1000
 }
 ```
 
-The response includes the final output, execution time, instruction count, and real stage details for lexical analysis, syntax analysis, semantic analysis, code generation, and MiniVM execution. Failed or skipped stages are reported too.
+`maxSteps` is optional and accepts whole numbers from 1 to 100,000,000. Compilation and runtime errors return HTTP 200 with `success: false`. Malformed requests or invalid step limits return HTTP 400. Sources over 50,000 characters return HTTP 413. The VM stops after 10,000 output lines when run through the API and returns the output it collected before an error.
 
-## Run tests
-
-```bash
-mvn test
-```
-
-The web service creates a new compiler pipeline and VM for each request. Runtime state is not shared between requests.
+Use the `PORT` environment variable to change the API port and `APP_CORS_ALLOWED_ORIGIN` to allow a separately hosted frontend. Local Windows development can also start the API with `run-backend.bat`.

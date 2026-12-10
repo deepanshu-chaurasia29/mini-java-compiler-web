@@ -35,15 +35,27 @@ public class Main {
     boolean showTokens = false;
     boolean showAst = false;
     boolean showCode = false;
+    long maxSteps = MiniVM.DEFAULT_MAX_STEPS;
     String fileName = null;
 
-    for (String arg : args) {
+    for (int index = 0; index < args.length; index++) {
+      String arg = args[index];
       if (arg.equals("--tokens")) {
         showTokens = true;
       } else if (arg.equals("--ast")) {
         showAst = true;
       } else if (arg.equals("--show-code")) {
         showCode = true;
+      } else if (arg.equals("--max-steps")) {
+        try {
+          maxSteps = index + 1 < args.length ? Long.parseLong(args[++index]) : 0;
+        } catch (NumberFormatException e) {
+          maxSteps = 0;
+        }
+        if (maxSteps <= 0) {
+          err.println("--max-steps requires a positive whole number.");
+          return usage(err);
+        }
       } else if (arg.startsWith("--")) {
         err.println("Unknown option: " + arg);
         return usage(err);
@@ -97,7 +109,7 @@ public class Main {
         }
       }
 
-      new MiniVM(code, out).run();
+      new MiniVM(code, out, maxSteps).run();
       return EXIT_OK;
     } catch (CompileException e) {
       err.println(e.format());
@@ -117,7 +129,7 @@ public class Main {
   }
 
   private static int usage(PrintStream err) {
-    err.println("Usage: java -jar minijava-compiler.jar [--tokens] [--ast] [--show-code] <file.mj>");
+    err.println("Usage: java -jar minijava-compiler.jar [--tokens] [--ast] [--show-code] [--max-steps N] <file.mj>");
     return EXIT_USAGE;
   }
 }

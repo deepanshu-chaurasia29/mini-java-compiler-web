@@ -1,0 +1,16 @@
+// Decide which branch runs and print a boolean.
+int marks = 85;
+boolean passed = marks >= 40;
+if (passed) {
+    print(1);
+} else {
+    print(0);
+}
+if (marks >= 90) {
+    print(3);
+} else if (marks >= 75) {
+    print(2);
+} else {
+    print(1);
+}
+print(passed);

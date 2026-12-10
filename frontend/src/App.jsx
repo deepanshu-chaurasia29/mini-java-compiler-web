@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import Editor from '@monaco-editor/react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Braces,
@@ -12,58 +11,91 @@ import {
   Play,
   RotateCcw,
   Terminal,
-  ExternalLink,
-  ChevronRight,
 } from 'lucide-react';
 
+const CodeEditor = lazy(() => import('./CodeEditor.jsx'));
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
+const MAX_STEPS = 100_000_000;
+const EXAMPLES = [
+  ['conditions', 'Conditions'],
+  ['loops', 'Loops'],
+  ['scopes', 'Block scope'],
+  ['nested', 'Nested loops'],
+  ['logic', 'Short-circuit logic'],
+  ['arithmetic', 'Arithmetic (v1)'],
+  ['hello', 'Hello MiniJava (v1)'],
+];
 
-const INITIAL_SOURCE = `// Your first MiniJava program\nint age = 21;\nint marks = 85;\n\nprint(age);\nprint(marks);\nprint(10 + 20 * 3);`;
+const INITIAL_SOURCE = `// Print the sum of the integers from 1 to 10.
+int i = 1;
+int sum = 0;
+
+while (i <= 10) {
+  sum = sum + i;
+  i = i + 1;
+}
+
+boolean reachedGoal = sum >= 50;
+print(sum);
+print(reachedGoal);
+`;
 
 function App() {
   const [source, setSource] = useState(INITIAL_SOURCE);
+  const [fileName, setFileName] = useState('main.mj');
+  const [stepLimit, setStepLimit] = useState('');
+  const [exampleError, setExampleError] = useState('');
   const [result, setResult] = useState(null);
-  const [isRunning, setIsRunning] = useState(false);
+  const [pending, setPending] = useState('');
   const [activeTab, setActiveTab] = useState('output');
   const [copied, setCopied] = useState(false);
   const editorRef = useRef(null);
   const runCodeRef = useRef(() => {});
+  const requestInProgress = useRef(false);
 
   const sourceLines = useMemo(() => source.split('\n').length, [source]);
+  const isRunning = pending === 'run';
+  const maxSteps = stepLimit === '' ? undefined : Number(stepLimit);
+  const invalidLimit = stepLimit !== ''
+    && (!/^\d+$/.test(stepLimit) || maxSteps < 1 || maxSteps > MAX_STEPS);
 
   const runCode = useCallback(async () => {
-    if (!source.trim() || isRunning) return;
+    if (!source.trim() || requestInProgress.current || invalidLimit) return;
 
-    setIsRunning(true);
+    requestInProgress.current = true;
+    setPending('run');
     setResult(null);
     setActiveTab('output');
+    setCopied(false);
+    setExampleError('');
 
     try {
       const response = await fetch(`${API_BASE}/compile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceCode: source }),
+        body: JSON.stringify({ sourceCode: source, maxSteps }),
       });
 
-      const data = await response.json();
-      if (!response.ok && !data.error) {
-        throw new Error(data.message || `Request failed with status ${response.status}`);
+      const data = await response.json().catch(() => null);
+      if (typeof data?.success !== 'boolean') {
+        throw new Error(data?.message || `Unexpected response (HTTP ${response.status}).`);
       }
 
-      setResult(data);
+      setResult({ ...data, source });
     } catch (error) {
       setResult({
         success: false,
         output: '',
-        error: `Cannot connect to the compiler backend. Start the Spring Boot backend on port 8080.\n\nDetails: ${error.message}`,
+        error: `The compiler API is unavailable. Check that the backend is running.\n${error.message}`,
         executionTimeMs: 0,
         instructionCount: 0,
         pipeline: [],
       });
     } finally {
-      setIsRunning(false);
+      requestInProgress.current = false;
+      setPending('');
     }
-  }, [source, isRunning]);
+  }, [source, invalidLimit, maxSteps]);
 
   useEffect(() => {
     runCodeRef.current = runCode;
@@ -71,10 +103,12 @@ function App() {
 
   const handleEditorMount = useCallback((editor, monaco) => {
     editorRef.current = editor;
-    editor.addCommand(
-      monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
-      () => runCodeRef.current(),
-    );
+    editor.addAction({
+      id: 'minijava.run',
+      label: 'Run MiniJava program',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter],
+      run: () => runCodeRef.current(),
+    });
 
     // Keep Monaco's measured character width and its mouse hit-testing in sync.
     // A late font swap is a common cause of the caret appearing one character away.
@@ -91,18 +125,44 @@ function App() {
     if (document.fonts?.ready) {
       document.fonts.ready.then(layoutEditor).catch(() => {});
     }
-    editor.focus();
   }, []);
+
+  const loadExample = async (event) => {
+    const name = event.target.value;
+    if (!name || requestInProgress.current) return;
+    requestInProgress.current = true;
+    setPending('example');
+    setExampleError('');
+    try {
+      const response = await fetch(`${API_BASE}/examples/${name}`);
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('text/plain')) {
+        throw new Error(`Unexpected response (HTTP ${response.status}).`);
+      }
+      setSource(await response.text());
+      setFileName(`${name}.mj`);
+      setResult(null);
+      setCopied(false);
+      setActiveTab('output');
+    } catch (error) {
+      setExampleError(`Could not load ${name}.mj. ${error.message}`);
+    } finally {
+      requestInProgress.current = false;
+      setPending('');
+    }
+  };
 
   const clearEditor = () => {
     setSource('');
+    setFileName('main.mj');
     setResult(null);
+    setCopied(false);
+    setExampleError('');
     setActiveTab('output');
     editorRef.current?.focus();
   };
 
   const copyResult = async () => {
-    const text = result?.output || result?.error || '';
+    const text = [result?.output, result?.error].filter(Boolean).join('\n');
     if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
@@ -114,6 +174,15 @@ function App() {
   };
 
   const pipeline = result?.pipeline || [];
+  const sourceLocation = result?.source === source
+    ? result.error?.match(/^\[(?:Lexical|Syntax|Semantic) Error\] line (\d+), column (\d+):/)
+    : null;
+  const goToError = () => {
+    const position = { lineNumber: Number(sourceLocation[1]), column: Number(sourceLocation[2]) };
+    editorRef.current?.setPosition(position);
+    editorRef.current?.revealPositionInCenter(position);
+    editorRef.current?.focus();
+  };
 
   return (
     <div className="app-shell">
@@ -127,7 +196,7 @@ function App() {
         </a>
 
         <div className="topbar-center">
-          <span className="version-pill">LANGUAGE V1.0</span>
+          <span className="version-pill">LANGUAGE V2.0</span>
           <span className="topbar-divider" />
           <span className="topbar-caption">A small Java-like language, running in your browser</span>
         </div>
@@ -135,10 +204,10 @@ function App() {
 
       <main id="top" className="workspace">
         <section className="intro-row">
-          <h1>Write code. <span>Run it.</span></h1>
-          <p>Try the MiniJava language without installing a compiler on your computer.</p>
-          <a className="docs-link" href="https://github.com/deepanshu-chaurasia29/mini-java-compiler" target="_blank" rel="noreferrer">
-            <CircleHelp size={16} /> Language guide <ExternalLink size={13} />
+          <h1>MiniJava <span>Playground</span></h1>
+          <p>Run a program and inspect its tokens, syntax tree, and VM instructions.</p>
+          <a className="docs-link" href="#language-guide">
+            <CircleHelp size={16} /> Language guide
           </a>
         </section>
 
@@ -147,15 +216,14 @@ function App() {
             <div className="compiler-toolbar">
               <div className="file-label">
                 <span className="file-icon"><FileCode2 size={16} /></span>
-                <span>main.mj</span>
-                <span className="file-dot" />
+                <span>{fileName}</span>
               </div>
 
               <div className="toolbar-actions">
-                <button className="icon-button reset-button" type="button" onClick={clearEditor} title="Clear editor">
+                <button className="icon-button reset-button" type="button" onClick={clearEditor} title="Clear editor" disabled={Boolean(pending) || !source}>
                   <RotateCcw size={15} /> <span>Clear</span>
                 </button>
-                <button className="run-button" type="button" onClick={runCode} disabled={isRunning || !source.trim()}>
+                <button className="run-button" type="button" onClick={runCode} disabled={Boolean(pending) || !source.trim() || invalidLimit}>
                   {isRunning ? <span className="spinner" /> : <Play size={15} fill="currentColor" />}
                   <span>{isRunning ? 'Running...' : 'Run Code'}</span>
                   <kbd>Ctrl ↵</kbd>
@@ -163,17 +231,39 @@ function App() {
               </div>
             </div>
 
+            <div className="editor-settings">
+              <select aria-label="Load example" value="" onChange={loadExample} disabled={Boolean(pending)}>
+                <option value="" disabled>{pending === 'example' ? 'Loading example…' : 'Load example'}</option>
+                {EXAMPLES.map(([name, label]) => <option key={name} value={name}>{label}</option>)}
+              </select>
+              <label className="steps-setting">
+                <span>Max VM steps</span>
+                <input
+                  value={stepLimit}
+                  onChange={(event) => setStepLimit(event.target.value)}
+                  placeholder="100,000,000"
+                  inputMode="numeric"
+                  aria-invalid={invalidLimit}
+                  aria-describedby={invalidLimit ? 'steps-error' : undefined}
+                  disabled={Boolean(pending)}
+                />
+              </label>
+            </div>
+            {invalidLimit && <p id="steps-error" className="settings-error" role="alert">Enter a whole number from 1 to 100,000,000.</p>}
+            {exampleError && <p className="settings-error" role="alert">{exampleError}</p>}
+
             <div className="editor-wrap">
-              <Editor
+              <Suspense fallback={<p className="editor-loading">Loading editor…</p>}>
+              <CodeEditor
                 height="100%"
                 width="100%"
-                language="java"
-                theme="vs-dark"
                 value={source}
                 onChange={(value) => setSource(value ?? '')}
                 onMount={handleEditorMount}
                 options={{
                   automaticLayout: true,
+                  readOnly: pending === 'example',
+                  ariaLabel: 'MiniJava source code',
                   minimap: { enabled: false },
                   fontSize: 14,
                   lineHeight: 23,
@@ -193,6 +283,7 @@ function App() {
                   scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
                 }}
               />
+              </Suspense>
             </div>
 
             <div className="editor-statusbar">
@@ -211,10 +302,10 @@ function App() {
           <section className="output-panel">
             <div className="output-heading">
               <div className="output-tabs">
-                <button className={activeTab === 'output' ? 'tab active' : 'tab'} onClick={() => setActiveTab('output')} type="button">
+                <button className={activeTab === 'output' ? 'tab active' : 'tab'} aria-pressed={activeTab === 'output'} onClick={() => setActiveTab('output')} type="button">
                   <Terminal size={15} /> Output
                 </button>
-                <button className={activeTab === 'details' ? 'tab active' : 'tab'} onClick={() => setActiveTab('details')} type="button">
+                <button className={activeTab === 'details' ? 'tab active' : 'tab'} aria-pressed={activeTab === 'details'} onClick={() => setActiveTab('details')} type="button">
                   <Activity size={15} /> Run details
                 </button>
               </div>
@@ -233,6 +324,7 @@ function App() {
             </div>
 
             <div className={`output-body ${activeTab === 'details' ? 'details-body' : ''}`} aria-live="polite">
+              {result?.source != null && result.source !== source && <p className="result-note">Source changed since this run.</p>}
               {activeTab === 'output' ? (
                 result ? (
                   result.success ? (
@@ -243,12 +335,13 @@ function App() {
                     <div className="error-output-stack">
                       {result.output && <><div className="console-label">Output produced before the runtime error</div><pre className="console-output">{result.output}</pre></>}
                       <pre className="console-error">{result.error}</pre>
+                      {sourceLocation && <button className="diagnostic-link" type="button" onClick={goToError}>Go to line {sourceLocation[1]}, column {sourceLocation[2]}</button>}
                     </div>
                   )
                 ) : (
                   <div className="placeholder-output">
                     <span className="terminal-placeholder-icon"><Terminal size={18} /></span>
-                    <div><strong>Your program output will appear here</strong><span>Click Run Code or press Ctrl + Enter to execute.</span></div>
+                    <div><strong>{isRunning ? 'Running your program…' : 'Your program output will appear here'}</strong>{!isRunning && <span>Run Code or press Ctrl / Cmd + Enter.</span>}</div>
                   </div>
                 )
               ) : (
@@ -265,9 +358,8 @@ function App() {
                     {pipeline.length > 0 ? (
                       <div className="pipeline-list">
                         {pipeline.map((stage, index) => (
-                          <article className={`pipeline-stage ${stage.status}`} key={`${stage.name}-${index}`}>
-                            <div className="pipeline-stage-heading">
-                              <span className="pipeline-number">{String(index + 1).padStart(2, '0')}</span>
+                          <details className={`pipeline-stage ${stage.status}`} key={stage.name} open={stage.status === 'failed' || index === 3}>
+                            <summary className="pipeline-stage-heading">
                               <div className="pipeline-stage-title">
                                 <strong>{stage.name}</strong>
                                 <span>{stage.description}</span>
@@ -275,10 +367,9 @@ function App() {
                               <span className={`stage-status ${stage.status}`}>
                                 {stage.status === 'completed' ? 'Completed' : stage.status === 'failed' ? 'Failed' : 'Skipped'}
                               </span>
-                              <ChevronRight className="stage-chevron" size={16} />
-                            </div>
+                            </summary>
                             {stage.content && <pre className="stage-content">{stage.content}</pre>}
-                          </article>
+                          </details>
                         ))}
                       </div>
                     ) : (
@@ -303,21 +394,18 @@ function App() {
           </section>
         </section>
 
-        <section className="language-info">
-          <div className="info-title"><Code2 size={17} /><strong>MiniJava V1 supports</strong></div>
-          <div className="feature-list">
-            <span><i /> Integer variables</span>
-            <span><i /> Assignment</span>
-            <span><i /> Arithmetic (+, -, *, /)</span>
-            <span><i /> print()</span>
-            <span><i /> // comments</span>
-          </div>
-          <p>MiniJava is an educational language subset. It is not the full Java programming language.</p>
+        <section className="language-info" id="language-guide">
+          <h2 className="info-title"><Code2 size={17} /> MiniJava language guide</h2>
+          <dl className="language-rules">
+            <div><dt>Values and operators</dt><dd>Use <code>int</code> for arithmetic and comparisons, and <code>boolean</code> for logic. Equality compares two values of the same type. <code>&&</code> and <code>||</code> skip the right operand when the left decides the result.</dd></div>
+            <div><dt>Conditions and loops</dt><dd>Use a boolean condition in parentheses and a body in braces with <code>if</code>, <code>else if</code>, and <code>while</code>.</dd></div>
+            <div><dt>Blocks and output</dt><dd>Declare variables with an initial value. A name declared inside braces stays in that block. Use <code>print(value);</code> to display an integer or boolean.</dd></div>
+          </dl>
         </section>
 
         <footer className="footer">
           <span>Built with Java 21 and Spring Boot</span>
-          <span>MiniJava Compiler V1.0</span>
+          <span>MiniJava Compiler v2.0.0</span>
         </footer>
       </main>
     </div>
