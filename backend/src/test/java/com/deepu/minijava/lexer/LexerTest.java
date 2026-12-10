@@ -48,6 +48,26 @@ class LexerTest {
     }
 
     @Test
+    void booleanKeywordsAndComparisonOperators() {
+        assertEquals(List.of(BOOLEAN, TRUE, FALSE, IDENTIFIER, EQUAL, EQUAL_EQUAL,
+                BANG_EQUAL, BANG, LESS, LESS_EQUAL, GREATER, GREATER_EQUAL, AND_AND, OR_OR, EOF),
+                types("boolean true false falsehood = == != ! < <= > >= && ||"));
+        assertEquals(new Token(LESS_EQUAL, "<=", 2, 2), scan("\n <=x").getFirst());
+        assertEquals(new Token(IDENTIFIER, "x", 2, 4), scan("\n <=x").get(1));
+    }
+
+    @Test
+    void singleLogicalCharactersGiveHints() {
+        for (String symbol : List.of("&", "|")) {
+            LexerException error = assertThrows(LexerException.class, () -> scan("true " + symbol + " false"));
+            assertEquals("Unexpected character '" + symbol + "' (did you mean '"
+                    + symbol.repeat(2) + "'?)", error.getMessage());
+            assertEquals(1, error.getLine());
+            assertEquals(6, error.getColumn());
+        }
+    }
+
+    @Test
     void lineCommentIsSkipped() {
         List<Token> tokens = scan("// hello\nint x;");
         assertEquals(List.of(INT, IDENTIFIER, SEMICOLON, EOF),

@@ -188,13 +188,51 @@ class ParserTest {
     }
 
     @Test
-    void ifIsNotSupportedYet() {
-        assertParseError("if (1) print(1);", "Expected a statement, but found 'if'", 1, 1);
+    void ifBranchesAndElseIf() {
+        assertEquals("(if true (block (print 1)))", ast("if (true) { print(1); }"));
+        assertEquals("(if true (block) (if false (block) (block (print 0))))",
+                ast("if (true) {} else if (false) {} else { print(0); }"));
     }
 
     @Test
-    void braceIsNotSupportedYet() {
-        assertParseError("{", "Expected a statement, but found '{'", 1, 1);
+    void nestedAndEmptyBlocks() {
+        assertEquals("(block (block) (print 1))", ast("{ {} print(1); }"));
+    }
+
+    @Test
+    void booleanDeclarationsAndOperatorPrecedence() {
+        assertEquals("(var boolean ok (|| (&& (== (< (+ a (* 1 2)) b) (>= c d)) (not false)) true))",
+                ast("boolean ok = a + 1 * 2 < b == c >= d && !false || true;"));
+        assertEquals("(print (< (< 1 2) 3))", ast("print(1 < 2 < 3);"));
+        assertEquals("(print (not (not true)))", ast("print(!!true);"));
+    }
+
+    @Test
+    void whileRecordsTheKeywordAndBlockLocations() {
+        Program program = parse("\n  while (true) {}");
+        WhileStatement loop = assertInstanceOf(WhileStatement.class, program.statements().getFirst());
+        assertEquals(2, loop.line());
+        assertEquals(3, loop.column());
+        assertEquals(new BooleanExpr(true, 2, 10), loop.condition());
+        assertEquals(16, loop.body().column());
+        assertEquals("(while true (block))", AstPrinter.print(program));
+    }
+
+    @Test
+    void controlFlowDelimitersAreRequired() {
+        assertParseError("if true {}", "Expected '(' after 'if', but found 'true'", 1, 3);
+        assertParseError("if (true {}", "Expected ')' after the condition, but found '{'", 1, 9);
+        assertParseError("if (1) print(1);",
+                "Expected '{' after the condition of the if statement, but found 'print'", 1, 7);
+        assertParseError("while true {}", "Expected '(' after 'while', but found 'true'", 1, 6);
+        assertParseError("while (true) print(1);",
+                "Expected '{' after the condition of the while statement, but found 'print'", 1, 13);
+        assertParseError("if (true) {} else print(1);", "Expected '{' or 'if' after 'else', but found 'print'",
+                1, 18);
+        assertParseError("else {}", "Expected a statement, but found 'else'", 1, 1);
+        assertParseError("}", "Expected a statement, but found '}'", 1, 1);
+        assertParseError("\n{ print(1);\n", "Expected '}' to close the block opened on line 2, but found end of file",
+                2, 12);
     }
 
     @Test

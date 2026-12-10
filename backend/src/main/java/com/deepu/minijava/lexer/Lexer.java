@@ -15,6 +15,9 @@ public class Lexer {
 
     private static final Map<String, TokenType> KEYWORDS = Map.of(
             "int", TokenType.INT,
+            "boolean", TokenType.BOOLEAN,
+            "true", TokenType.TRUE,
+            "false", TokenType.FALSE,
             "print", TokenType.PRINT,
             "if", TokenType.IF,
             "else", TokenType.ELSE,
@@ -60,7 +63,12 @@ public class Lexer {
             case '+' -> addToken(TokenType.PLUS);
             case '-' -> addToken(TokenType.MINUS);
             case '*' -> addToken(TokenType.STAR);
-            case '=' -> addToken(TokenType.EQUAL);
+            case '=' -> addToken(match('=') ? TokenType.EQUAL_EQUAL : TokenType.EQUAL);
+            case '!' -> addToken(match('=') ? TokenType.BANG_EQUAL : TokenType.BANG);
+            case '<' -> addToken(match('=') ? TokenType.LESS_EQUAL : TokenType.LESS);
+            case '>' -> addToken(match('=') ? TokenType.GREATER_EQUAL : TokenType.GREATER);
+            case '&' -> scanLogicalOperator('&', TokenType.AND_AND);
+            case '|' -> scanLogicalOperator('|', TokenType.OR_OR);
             case '/' -> {
                 if (match('/')) {
                     // A comment: skip everything until the end of the line.
@@ -81,6 +89,14 @@ public class Lexer {
                 }
             }
         }
+    }
+
+    private void scanLogicalOperator(char symbol, TokenType type) {
+        if (!match(symbol)) {
+            throw new LexerException("Unexpected character '" + symbol + "' (did you mean '"
+                    + symbol + symbol + "'?)", startLine, startColumn);
+        }
+        addToken(type);
     }
 
     /** Reads a whole integer literal such as 21. */
