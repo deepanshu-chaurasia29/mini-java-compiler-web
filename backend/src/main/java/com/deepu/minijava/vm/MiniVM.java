@@ -6,6 +6,7 @@ import com.deepu.minijava.codegen.Instruction.*;
 import com.deepu.minijava.diagnostics.VmException;
 
 import java.io.PrintStream;
+import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -52,6 +53,13 @@ public class MiniVM {
 
     /** Runs the whole program. It can be called again: every run starts from a clean state. */
     public void run() {
+        run(Duration.ZERO);
+    }
+
+    /** The web service can set a time budget. Zero keeps the CLI's step-only limit. */
+    public void run(Duration timeout) {
+        long timeoutNanos = timeout.toNanos();
+        long start = System.nanoTime();
         stack.clear();
         variables.clear();
         pc = 0;
@@ -62,6 +70,9 @@ public class MiniVM {
             currentIndex = pc;
             if (steps == maxSteps) {
                 throw error("Instruction limit of " + maxSteps + " exceeded (possible infinite loop)");
+            }
+            if (timeoutNanos > 0 && steps % 1024 == 0 && System.nanoTime() - start >= timeoutNanos) {
+                throw error("Execution time limit of " + timeout.toMillis() + " ms exceeded");
             }
             Instruction instruction = program.get(pc);
             steps++;

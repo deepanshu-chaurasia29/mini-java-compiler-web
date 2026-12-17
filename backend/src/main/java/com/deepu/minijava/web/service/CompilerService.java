@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -44,20 +45,24 @@ public class CompilerService {
     }
 
     public CompileResponse compile(String sourceCode, long maxSteps) {
+        return compile(sourceCode, maxSteps, Duration.ZERO);
+    }
+
+    public CompileResponse compile(String sourceCode, long maxSteps, Duration vmTimeout) {
         long startedAt = System.nanoTime();
         List<PipelineStage> pipeline = new ArrayList<>();
 
-        if (sourceCode == null || sourceCode.isBlank()) {
-            return CompileResponse.failure("Please enter MiniJava source code.", elapsedMillis(startedAt));
-        }
-        if (sourceCode.length() > MAX_SOURCE_LENGTH) {
+        if (sourceCode != null && sourceCode.length() > MAX_SOURCE_LENGTH) {
             return CompileResponse.failure(
                     "Source code is too large. The maximum size is " + MAX_SOURCE_LENGTH + " characters.",
                     elapsedMillis(startedAt));
         }
 
-        if (sourceCode.startsWith("\uFEFF")) {
+        if (sourceCode != null && sourceCode.startsWith("\uFEFF")) {
             sourceCode = sourceCode.substring(1);
+        }
+        if (sourceCode == null || sourceCode.isBlank()) {
+            return CompileResponse.failure("Please enter MiniJava source code.", elapsedMillis(startedAt));
         }
 
         ByteArrayOutputStream outputBuffer = new ByteArrayOutputStream();
@@ -99,7 +104,7 @@ public class CompilerService {
             // Stage 5: execute generated instructions
             try (PrintStream outputStream = new PrintStream(
                     outputBuffer, true, StandardCharsets.UTF_8)) {
-                new MiniVM(instructions, outputStream, maxSteps, MAX_OUTPUT_LINES).run();
+                new MiniVM(instructions, outputStream, maxSteps, MAX_OUTPUT_LINES).run(vmTimeout);
             }
 
             String output = outputBuffer.toString(StandardCharsets.UTF_8);

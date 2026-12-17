@@ -179,6 +179,11 @@ public class Parser {
   private Expr unary() {
     if (match(MINUS, BANG)) {
       Token operator = previous();
+      if (operator.type() == MINUS && check(INTEGER)
+          && Long.parseLong(peek().lexeme()) == -(long) Integer.MIN_VALUE) {
+        advance();
+        return new NumberExpr(Integer.MIN_VALUE, operator.line(), operator.column());
+      }
       UnaryOperator kind = operator.type() == MINUS ? UnaryOperator.NEGATE : UnaryOperator.NOT;
       return new UnaryExpr(kind, unary(), operator.line(), operator.column());
     }
@@ -189,8 +194,12 @@ public class Parser {
   private Expr primary() {
     if (match(INTEGER)) {
       Token number = previous();
-      // The Lexer already checked that the number fits in an int.
-      return new NumberExpr(Integer.parseInt(number.lexeme()), number.line(), number.column());
+      long value = Long.parseLong(number.lexeme());
+      if (value > Integer.MAX_VALUE) {
+        throw new ParseException("Integer literal '" + number.lexeme() + "' is too large (maximum is "
+            + Integer.MAX_VALUE + ")", number.line(), number.column());
+      }
+      return new NumberExpr((int) value, number.line(), number.column());
     }
     if (match(TRUE, FALSE)) {
       Token literal = previous();

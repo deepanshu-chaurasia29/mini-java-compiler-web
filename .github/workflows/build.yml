@@ -36,3 +36,36 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RENDER_EXTERNAL_URL: https://minijava.example.com
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Build production image
+        run: docker build --tag minijava:ci .
+      - name: Start container on a provider-assigned port
+        run: |
+          docker run --detach --name minijava --read-only --tmpfs /tmp \
+            --memory=512m --cpus=1 --cap-drop=ALL --security-opt=no-new-privileges \
+            --env PORT=10000 --env RENDER_EXTERNAL_URL \
+            --publish 127.0.0.1:8090:10000 minijava:ci
+      - name: Check the UI, proxy origin, compiler and limits
+        run: |
+          node scripts/smoke-test.mjs
+          for attempt in {1..20}; do
+            if [ "$(docker inspect --format '{{.State.Health.Status}}' minijava)" = healthy ]; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - if: failure()
+        run: docker logs minijava
+      - if: always()
+        run: docker rm -f minijava || true

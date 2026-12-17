@@ -113,6 +113,13 @@ class LexerTest {
     }
 
     @Test
+    void commentsEndAtAnyLineBreakAndCrLfCountsOnce() {
+        List<Token> tokens = scan("// one\rprint(1);\r\n// three\n  print(2);");
+        assertEquals(new Token(PRINT, "print", 2, 1), tokens.getFirst());
+        assertEquals(new Token(PRINT, "print", 4, 3), tokens.get(5));
+    }
+
+    @Test
     void identifiersWithDigitsAndUnderscore() {
         List<Token> tokens = scan("total_1 _x x2");
         assertEquals(List.of(IDENTIFIER, IDENTIFIER, IDENTIFIER, EOF),
@@ -135,6 +142,18 @@ class LexerTest {
         assertEquals("Unexpected character '@'", e.getMessage());
         assertEquals(1, e.getLine());
         assertEquals(11, e.getColumn());
+    }
+
+    @Test
+    void diagnosticPreservesSupplementaryCharactersAndDisplaysNonPrintingValues() {
+        LexerException emoji = assertThrows(LexerException.class, () -> scan("print(1);\r\n  😃"));
+        assertEquals("Unexpected character '😃'", emoji.getMessage());
+        assertEquals(2, emoji.getLine());
+        assertEquals(3, emoji.getColumn());
+        assertEquals("Unexpected character U+D83D",
+                assertThrows(LexerException.class, () -> scan("\uD83D")).getMessage());
+        assertEquals("Unexpected character U+0000",
+                assertThrows(LexerException.class, () -> scan("\0")).getMessage());
     }
 
     @Test

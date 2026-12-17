@@ -35,6 +35,14 @@ java -jar target/minijava-online-compiler-api-2.0.1-cli.jar --show-code examples
 }
 ```
 
-`maxSteps` is optional and accepts whole numbers from 1 to 100,000,000. Compilation and runtime errors return HTTP 200 with `success: false`. Malformed requests or invalid step limits return HTTP 400. Sources over 50,000 characters return HTTP 413. The VM stops after 10,000 output lines when run through the API and returns the output it collected before an error.
+`maxSteps` is optional and accepts whole numbers from 1 to the `maxSteps` returned by `GET /api/health`. The default maximum is 100,000,000 in development and 1,000,000 in the [production profile](../docs/deployment.md). The API limits output to 10,000 lines and preserves partial output on VM errors.
+
+| HTTP status | Meaning |
+| --- | --- |
+| 200 | Inspect `success` for compilation or runtime errors. |
+| 400 | Malformed JSON, missing source string or invalid step limit. |
+| 413 | The JSON body exceeds 320 KiB or the source exceeds 50,000 characters. |
+| 415 | Send `Content-Type: application/json`. |
+| 429 | The instance is busy or rate limited. Wait before retrying. |
 
 Use the `PORT` environment variable to change the API port and `APP_CORS_ALLOWED_ORIGIN` to allow a separately hosted frontend. Local Windows development can also start the API with `run-backend.bat`.

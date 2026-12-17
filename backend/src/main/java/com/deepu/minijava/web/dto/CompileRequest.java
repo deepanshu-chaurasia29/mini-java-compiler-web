@@ -1,6 +1,6 @@
 package com.deepu.minijava.web.dto;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
-public record CompileRequest(String sourceCode, JsonNode maxSteps) {
+public record CompileRequest(JsonNode sourceCode, JsonNode maxSteps) {
 }

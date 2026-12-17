@@ -4,9 +4,11 @@ import com.deepu.minijava.web.service.CompilerService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
@@ -14,13 +16,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+@WebMvcTest(CompilerController.class)
+@Import(CompilerService.class)
 class CompilerControllerTest {
-    private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new CompilerController(new CompilerService())).build();
+    @Autowired
+    private MockMvc mvc;
 
     @Test
     void reportsVersionAndServesBundledExamples() throws Exception {
         mvc.perform(get("/api/health"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("2.0.1"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value("2.0.1"))
+                .andExpect(jsonPath("$.maxSteps").value(100_000_000));
         mvc.perform(get("/api/examples/nested"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("while (col <= row)")));
         mvc.perform(get("/api/examples/missing"))
@@ -75,7 +81,28 @@ class CompilerControllerTest {
         compile("{").andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
         compile("{}").andExpect(status().isBadRequest()).andExpect(jsonPath("$.success").value(false));
         compile("{\"sourceCode\":\"" + "x".repeat(CompilerService.MAX_SOURCE_LENGTH + 1) + "\"}")
-                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.success").value(false));
+                .andExpect(status().is(413)).andExpect(jsonPath("$.success").value(false));
+    }
+
+    @Test
+    void rejectsOversizedRequestsBeforeJsonParsingAndRecovers() throws Exception {
+        String oversized = " ".repeat(CompilerController.MAX_REQUEST_BYTES + 1);
+        compile(oversized).andExpect(status().is(413))
+                .andExpect(jsonPath("$.error").value(containsString("320 KiB")));
+        compile("{\"sourceCode\":\"print(1);\"}").andExpect(jsonPath("$.success").value(true));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"sourceCode\":\"print(1);\",\"sourceCode\":\"print(2);\"}",
+            "{\"sourceCode\":\"print(1);\",\"maxSteps\":1,\"maxSteps\":2}",
+            "{\"sourceCode\":123}", "{\"sourceCode\":true}",
+            "{\"sourceCode\":\"print(1);\"} {}", "{\"sourceCode\":\"print(1);\"} trailing"
+    })
+    void rejectsDuplicateFieldsNonStringSourceAndTrailingInput(String body) throws Exception {
+        compile(body).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.pipeline").isEmpty());
     }
 
     private ResultActions compile(String body) throws Exception {

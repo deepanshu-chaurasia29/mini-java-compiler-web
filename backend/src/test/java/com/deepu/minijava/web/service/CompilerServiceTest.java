@@ -78,6 +78,12 @@ class CompilerServiceTest {
     }
 
     @Test
+    void ignoresTheByteOrderMarkBeforeCheckingForEmptySource() {
+        assertFalse(compilerService.compile("\uFEFF \r\n").success());
+        assertEquals("42" + System.lineSeparator(), compilerService.compile("\uFEFFprint(42);").output());
+    }
+
+    @Test
     void rejectsEmptyInput() {
         CompileResponse response = compilerService.compile("  \n  ");
 

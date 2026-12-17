@@ -35,7 +35,7 @@ public class Lexer {
     private int startColumn = 1;  // column where the current token started
 
     public Lexer(String source) {
-        this.source = source;
+        this.source = source.replace("\r\n", "\n").replace('\r', '\n');
     }
 
     /** Reads the whole source text. The last token is always EOF. */
@@ -54,7 +54,7 @@ public class Lexer {
     private void scanToken() {
         char c = advance();
         switch (c) {
-            case ' ', '\t', '\r', '\n' -> { }   // whitespace: ignore it
+            case ' ', '\t', '\n' -> { }   // whitespace: ignore it
             case '(' -> addToken(TokenType.LEFT_PAREN);
             case ')' -> addToken(TokenType.RIGHT_PAREN);
             case '{' -> addToken(TokenType.LEFT_BRACE);
@@ -85,7 +85,14 @@ public class Lexer {
                 } else if (isIdentifierStart(c)) {
                     identifier();
                 } else {
-                    throw new LexerException("Unexpected character '" + c + "'", startLine, startColumn);
+                    // The editor indexes UTF-16 units, but the diagnostic should show the whole character.
+                    int codePoint = source.codePointAt(start);
+                    String unexpected = Character.isISOControl(codePoint)
+                            || Character.getType(codePoint) == Character.SURROGATE
+                            || Character.getType(codePoint) == Character.FORMAT
+                            ? "U+%04X".formatted(codePoint)
+                            : "'" + Character.toString(codePoint) + "'";
+                    throw new LexerException("Unexpected character " + unexpected, startLine, startColumn);
                 }
             }
         }
@@ -113,7 +120,10 @@ public class Lexer {
         }
         String text = source.substring(start, current);
         try {
-            Integer.parseInt(text);   // only to check that it fits in a 32-bit int
+            // Only a preceding minus can make the magnitude of Integer.MIN_VALUE valid.
+            // The parser distinguishes unary minus from subtraction.
+            boolean afterMinus = !tokens.isEmpty() && tokens.getLast().type() == TokenType.MINUS;
+            Integer.parseInt(afterMinus ? "-" + text : text);
         } catch (NumberFormatException e) {
             throw new LexerException("Integer literal '" + text + "' is too large (maximum is "
                     + Integer.MAX_VALUE + ")", startLine, startColumn);

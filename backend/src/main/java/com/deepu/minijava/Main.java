@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -78,7 +79,7 @@ public class Main {
     String source;
     try {
       source = readSource(Path.of(fileName));
-    } catch (IOException e) {
+    } catch (IOException | InvalidPathException e) {
       err.println("Cannot read file '" + fileName + "': " + e.getMessage());
       return EXIT_USAGE;
     }
@@ -116,6 +117,9 @@ public class Main {
       return EXIT_ERROR;
     } catch (VmException e) {
       err.println(e.format());
+      return EXIT_ERROR;
+    } catch (StackOverflowError e) {
+      err.println("Compilation stopped because the program is nested too deeply.");
       return EXIT_ERROR;
     }
   }

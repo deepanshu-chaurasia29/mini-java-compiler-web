@@ -92,6 +92,16 @@ class EndToEndTest {
     }
 
     @Test
+    void acceptsTheMinimumIntOnlyWithUnaryMinus() throws IOException {
+        Result result = runSource("int min = -2147483648; print(min); print(min == - 02147483648);");
+        assertEquals(0, result.exitCode(), result.err());
+        assertEquals("-2147483648\ntrue\n", result.out());
+        for (String expression : List.of("2147483648", "1 - 2147483648", "-2147483649")) {
+            assertEquals(1, runSource("print(" + expression + ");").exitCode(), expression);
+        }
+    }
+
+    @Test
     void expressionStatementPrintsNothing() throws IOException {
         assertEquals("1\n", runSource("5 + 3;\nprint(1);").out());
     }
@@ -185,6 +195,14 @@ class EndToEndTest {
         assertEquals("[Semantic Error] line 2, column 7: Variable 'y' is not declared\n", result.err());
     }
 
+    @Test
+    void excessiveNestingProducesACompilerError() throws IOException {
+        Result result = runSource("print(" + "(".repeat(10_000) + "1" + ")".repeat(10_000) + ");");
+        assertEquals(1, result.exitCode());
+        assertEquals("", result.out());
+        assertTrue(result.err().contains("nested too deeply"));
+    }
+
     // ---------- Wrong usage ----------
 
     @Test
@@ -206,6 +224,13 @@ class EndToEndTest {
         Result result = runCompiler("does-not-exist.mj");
         assertEquals(2, result.exitCode());
         assertTrue(result.err().contains("Cannot read file 'does-not-exist.mj'"));
+    }
+
+    @Test
+    void invalidFilePathIsAUsageError() {
+        Result result = runCompiler("invalid\0path.mj");
+        assertEquals(2, result.exitCode());
+        assertTrue(result.err().startsWith("Cannot read file"));
     }
 
     @Test

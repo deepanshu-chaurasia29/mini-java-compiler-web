@@ -1,0 +1,18 @@
+# Only send the project files required by the build.
+**
+!LICENSE
+!backend/
+backend/*
+!backend/pom.xml
+!backend/examples/
+!backend/src/
+!frontend/
+frontend/*
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/src/
+!frontend/test/
+**/.env*
+**/*.log

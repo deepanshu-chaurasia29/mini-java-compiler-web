@@ -1,10 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import Header from './Header.jsx';
+import { getStepLimit, request } from './api.js';
+import { applyTheme, initialTheme } from './themes.js';
 import {
   Activity,
-  Braces,
   Check,
   CircleAlert,
-  CircleHelp,
   Code2,
   Copy,
   FileCode2,
@@ -14,8 +15,6 @@ import {
 } from 'lucide-react';
 
 const CodeEditor = lazy(() => import('./CodeEditor.jsx'));
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
-const MAX_STEPS = 100_000_000;
 const EXAMPLES = [
   ['conditions', 'Conditions'],
   ['loops', 'Loops'],
@@ -40,22 +39,14 @@ print(sum);
 print(reachedGoal);
 `;
 
-async function requireCompilerV2() {
-  const response = await fetch(`${API_BASE}/health`, { cache: 'no-store' }).catch(() => null);
-  const health = response?.ok ? await response.json().catch(() => null) : null;
-  if (health?.status !== 'UP') {
-    throw new Error('Cannot reach the compiler API. Start MiniJava v2 from this project’s backend folder.');
-  }
-  if (!/^2\./.test(health.version ?? '')) {
-    const version = health.version ? `MiniJava v${health.version}` : 'an older MiniJava API';
-    throw new Error(`The configured server is running ${version}. Start MiniJava v2 from this project’s backend folder.`);
-  }
-}
-
 function App() {
+  const [theme, setTheme] = useState(initialTheme);
+  useLayoutEffect(() => applyTheme(theme), [theme]);
+
   const [source, setSource] = useState(INITIAL_SOURCE);
   const [fileName, setFileName] = useState('main.mj');
   const [stepLimit, setStepLimit] = useState('');
+  const [serverLimit, setServerLimit] = useState(null);
   const [exampleError, setExampleError] = useState('');
   const [result, setResult] = useState(null);
   const [pending, setPending] = useState('');
@@ -65,11 +56,19 @@ function App() {
   const runCodeRef = useRef(() => {});
   const requestInProgress = useRef(false);
 
+  useEffect(() => {
+    let active = true;
+    // A failed startup check is retried when the user runs code or loads an example.
+    getStepLimit().then(limit => { if (active) setServerLimit(limit); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
   const sourceLines = useMemo(() => source.split('\n').length, [source]);
   const isRunning = pending === 'run';
   const maxSteps = stepLimit === '' ? undefined : Number(stepLimit);
   const invalidLimit = stepLimit !== ''
-    && (!/^\d+$/.test(stepLimit) || maxSteps < 1 || maxSteps > MAX_STEPS);
+    && (!/^\d+$/.test(stepLimit) || maxSteps < 1 || (serverLimit !== null && maxSteps > serverLimit));
+  const limitLabel = serverLimit?.toLocaleString('en-US');
 
   const runCode = useCallback(async () => {
     if (!source.trim() || requestInProgress.current || invalidLimit) return;
@@ -82,8 +81,8 @@ function App() {
     setExampleError('');
 
     try {
-      await requireCompilerV2();
-      const response = await fetch(`${API_BASE}/compile`, {
+      if (serverLimit === null) setServerLimit(await getStepLimit());
+      const response = await request('/compile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sourceCode: source, maxSteps }),
@@ -108,7 +107,7 @@ function App() {
       requestInProgress.current = false;
       setPending('');
     }
-  }, [source, invalidLimit, maxSteps]);
+  }, [source, invalidLimit, maxSteps, serverLimit]);
 
   useEffect(() => {
     runCodeRef.current = runCode;
@@ -147,8 +146,8 @@ function App() {
     setPending('example');
     setExampleError('');
     try {
-      await requireCompilerV2();
-      const response = await fetch(`${API_BASE}/examples/${name}`);
+      if (serverLimit === null) setServerLimit(await getStepLimit());
+      const response = await request(`/examples/${name}`);
       if (!response.ok || !response.headers.get('content-type')?.startsWith('text/plain')) {
         throw new Error(`Unexpected response (HTTP ${response.status}).`);
       }
@@ -200,31 +199,9 @@ function App() {
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#top" aria-label="MiniJava home">
-          <span className="brand-mark"><Braces size={21} strokeWidth={2.4} /></span>
-          <span className="brand-copy">
-            <strong>MiniJava</strong>
-            <small>ONLINE COMPILER</small>
-          </span>
-        </a>
+      <Header theme={theme} onThemeChange={setTheme} />
 
-        <div className="topbar-center">
-          <span className="version-pill">LANGUAGE V2.0</span>
-          <span className="topbar-divider" />
-          <span className="topbar-caption">A small Java-like language, running in your browser</span>
-        </div>
-      </header>
-
-      <main id="top" className="workspace">
-        <section className="intro-row">
-          <h1>MiniJava <span>Playground</span></h1>
-          <p>Run a program and inspect its tokens, syntax tree, and VM instructions.</p>
-          <a className="docs-link" href="#language-guide">
-            <CircleHelp size={16} /> Language guide
-          </a>
-        </section>
-
+      <main className="workspace">
         <section className="compiler-layout">
           <section className="editor-panel">
             <div className="compiler-toolbar">
@@ -255,7 +232,7 @@ function App() {
                 <input
                   value={stepLimit}
                   onChange={(event) => setStepLimit(event.target.value)}
-                  placeholder="100,000,000"
+                  placeholder={limitLabel ?? 'Default'}
                   inputMode="numeric"
                   aria-invalid={invalidLimit}
                   aria-describedby={invalidLimit ? 'steps-error' : undefined}
@@ -263,12 +240,15 @@ function App() {
                 />
               </label>
             </div>
-            {invalidLimit && <p id="steps-error" className="settings-error" role="alert">Enter a whole number from 1 to 100,000,000.</p>}
+            {invalidLimit && <p id="steps-error" className="settings-error" role="alert">
+              {limitLabel ? `Enter a whole number from 1 to ${limitLabel}.` : 'Enter a positive whole number.'}
+            </p>}
             {exampleError && <p className="settings-error" role="alert">{exampleError}</p>}
 
             <div className="editor-wrap">
               <Suspense fallback={<p className="editor-loading">Loading editor…</p>}>
               <CodeEditor
+                theme={`minijava-${theme.id}`}
                 height="100%"
                 width="100%"
                 value={source}
@@ -307,8 +287,8 @@ function App() {
                 <span>Spaces: 2</span>
               </div>
               <div className="status-right">
-                <span>{sourceLines} lines</span>
-                <span>{source.length} characters</span>
+                <span>{sourceLines} {sourceLines === 1 ? 'line' : 'lines'}</span>
+                <span>{source.length} {source.length === 1 ? 'character' : 'characters'}</span>
               </div>
             </div>
           </section>
@@ -406,15 +386,6 @@ function App() {
               )}
             </div>
           </section>
-        </section>
-
-        <section className="language-info" id="language-guide">
-          <h2 className="info-title"><Code2 size={17} /> MiniJava language guide</h2>
-          <dl className="language-rules">
-            <div><dt>Values and operators</dt><dd>Use <code>int</code> for arithmetic and comparisons, and <code>boolean</code> for logic. Equality compares two values of the same type. <code>&&</code> and <code>||</code> skip the right operand when the left decides the result.</dd></div>
-            <div><dt>Conditions and loops</dt><dd>Use a boolean condition in parentheses and a body in braces with <code>if</code>, <code>else if</code>, and <code>while</code>.</dd></div>
-            <div><dt>Blocks and output</dt><dd>Declare variables with an initial value. A name declared inside braces stays in that block. Use <code>print(value);</code> to display an integer or boolean.</dd></div>
-          </dl>
         </section>
 
         <footer className="footer">

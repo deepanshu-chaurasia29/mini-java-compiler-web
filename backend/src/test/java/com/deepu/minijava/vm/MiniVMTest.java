@@ -31,6 +31,15 @@ class MiniVMTest {
     // ---------- Normal execution ----------
 
     @Test
+    void executionTimeoutStopsAnInfiniteLoop() {
+        MiniVM vm = new MiniVM(List.of(new Jump(0)), System.out, Long.MAX_VALUE);
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> {
+            VmException error = assertThrows(VmException.class, () -> vm.run(Duration.ofMillis(5)));
+            assertTrue(error.getMessage().contains("Execution time limit"));
+        });
+    }
+
+    @Test
     void pushAndPrint() {
         assertEquals("42\n", run(new Push(42), new Print()));
     }
